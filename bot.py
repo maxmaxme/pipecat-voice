@@ -607,6 +607,13 @@ app = FastAPI()
 last_setup: dict[str, tuple[dict[str, str], dict]] = {}
 
 
+# Liveness only, for the image HEALTHCHECK: deliberately not tied to
+# voice-assistant, so its outage doesn't mark (and roll back) this container.
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
 @app.websocket("/voice")
 async def voice(websocket: WebSocket):
     await websocket.accept()
