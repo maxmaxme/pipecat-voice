@@ -394,13 +394,3 @@ def test_response_done_is_logged(monkeypatch):
         "openai response cancelled: no output (in 25 / out 5 tokens)"
         " {'type': 'cancelled', 'reason': 'client_cancelled'}"
     ]
-
-
-def test_ha_tools_missing_only_after_ha_was_seen(monkeypatch):
-    monkeypatch.setattr(bot, "_ha_seen", False)
-    local = [bot.FunctionSchema("get_current_time", "", {}, [])]
-    with_ha = [*local, bot.FunctionSchema(bot.HA_MARKER_TOOL, "", {}, [])]
-    assert not bot.ha_tools_missing(local)  # no HA so far: an install without it
-    assert not bot.ha_tools_missing(with_ha)
-    assert bot.ha_tools_missing(local)  # HA was there before: an outage, retry
-    assert bot.ha_tools_missing([])  # voice-assistant itself unreachable

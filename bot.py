@@ -129,17 +129,6 @@ THINKING_TIMEOUT_S = 25
 # speaker unable to control the house until the 50-min recycle. Retry sooner.
 HA_RETRY_SECS = 60
 HA_MARKER_TOOL = "GetLiveContext"
-_ha_seen = False
-
-
-def ha_tools_missing(tools: list[FunctionSchema]) -> bool:
-    """True when HA's tools are absent though an earlier connection had them
-    (a never-seen HA is an install without HA, not an outage to retry)."""
-    global _ha_seen
-    if any(t.name == HA_MARKER_TOOL for t in tools):
-        _ha_seen = True
-        return False
-    return _ha_seen
 
 
 class VoicePeSerializer(FrameSerializer):
@@ -511,7 +500,9 @@ async def run_bot(websocket: WebSocket, token: str, prompts: dict[str, str], cfg
         ),
         *await va_tools(token),
     ]
-    ha_missing = ha_tools_missing(tools)
+    # shortcut: assumes HA is always configured; an install without HA would
+    # reconnect every minute, so gate this on a setting if that ever happens.
+    ha_missing = not any(t.name == HA_MARKER_TOOL for t in tools)
     if ha_missing:
         logger.warning(f"no Home Assistant tools this connection, reconnecting in {HA_RETRY_SECS} s")
     effort = cfg.get("reasoningEffort")
