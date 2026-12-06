@@ -124,6 +124,23 @@ SESSION_GRACE_SECS = 8 * 60
 # tools) would otherwise hold the speaker until someone presses its button.
 THINKING_TIMEOUT_S = 25
 
+# voice-assistant caps HA's tool list at 5 s and serves the local tools alone on
+# a timeout; the list is read once per connection, so a slow HA would leave the
+# speaker unable to control the house until the 50-min recycle. Retry sooner.
+HA_RETRY_SECS = 60
+HA_MARKER_TOOL = "GetLiveContext"
+_ha_seen = False
+
+
+def ha_tools_missing(tools: list[FunctionSchema]) -> bool:
+    """True when HA's tools are absent though an earlier connection had them
+    (a never-seen HA is an install without HA, not an outage to retry)."""
+    global _ha_seen
+    if any(t.name == HA_MARKER_TOOL for t in tools):
+        _ha_seen = True
+        return False
+    return _ha_seen
+
 
 class VoicePeSerializer(FrameSerializer):
     """Binary frames are raw PCM16 mono audio; text frames are JSON control."""
@@ -494,6 +511,9 @@ async def run_bot(websocket: WebSocket, token: str, prompts: dict[str, str], cfg
         ),
         *await va_tools(token),
     ]
+    ha_missing = ha_tools_missing(tools)
+    if ha_missing:
+        logger.warning(f"no Home Assistant tools this connection, reconnecting in {HA_RETRY_SECS} s")
     effort = cfg.get("reasoningEffort")
     llm = RealtimeLLM(
         api_key=os.environ["OPENAI_API_KEY"],
@@ -564,7 +584,8 @@ async def run_bot(websocket: WebSocket, token: str, prompts: dict[str, str], cfg
     async def recycle():
         # Drop the speaker to start over; its reconnect (≈1 s) gets a fresh
         # OpenAI session and re-reads tools, prompt (with new memory) and config
-        # from voice-assistant. Two reasons:
+        # from voice-assistant. Reasons:
+        # - no HA tools: voice-assistant timed out on HA's tool list, try again;
         # - idle reset: a voice conversation shouldn't carry context across a
         #   quiet stretch (the panel's idle reset, 0 = off);
         # - OpenAI ends a Realtime session at 60 min and Pipecat doesn't
@@ -580,6 +601,8 @@ async def run_bot(websocket: WebSocket, token: str, prompts: dict[str, str], cfg
                 reason = "OpenAI session failed"
             elif idle_reset_s and device.idle_for() >= idle_reset_s:
                 reason = "idle reset"
+            elif ha_missing and age >= HA_RETRY_SECS and not device.busy:
+                reason = "no Home Assistant tools"
             elif age >= SESSION_RECYCLE_SECS and (
                 not device.busy or age >= SESSION_RECYCLE_SECS + SESSION_GRACE_SECS
             ):
