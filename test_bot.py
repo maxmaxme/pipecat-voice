@@ -394,3 +394,9 @@ def test_response_done_is_logged(monkeypatch):
         "openai response cancelled: no output (in 25 / out 5 tokens)"
         " {'type': 'cancelled', 'reason': 'client_cancelled'}"
     ]
+
+
+def test_has_ha_tools_matches_bare_and_domain_prefixed_names():
+    assert bot.has_ha_tools(["wait_for_user", "GetLiveContext"])
+    assert bot.has_ha_tools(["homeassistant__GetLiveContext"])
+    assert not bot.has_ha_tools(["wait_for_user", "get_weather"])

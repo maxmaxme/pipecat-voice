@@ -131,6 +131,11 @@ HA_RETRY_SECS = 60
 HA_MARKER_TOOL = "GetLiveContext"
 
 
+def has_ha_tools(names) -> bool:
+    # HA 2026.12 namespaces its MCP tools by domain (`homeassistant__GetLiveContext`).
+    return any(n.rsplit("__", 1)[-1] == HA_MARKER_TOOL for n in names)
+
+
 class VoicePeSerializer(FrameSerializer):
     """Binary frames are raw PCM16 mono audio; text frames are JSON control."""
 
@@ -502,7 +507,7 @@ async def run_bot(websocket: WebSocket, token: str, prompts: dict[str, str], cfg
     ]
     # shortcut: assumes HA is always configured; an install without HA would
     # reconnect every minute, so gate this on a setting if that ever happens.
-    ha_missing = not any(t.name == HA_MARKER_TOOL for t in tools)
+    ha_missing = not has_ha_tools(t.name for t in tools)
     if ha_missing:
         logger.warning(f"no Home Assistant tools this connection, reconnecting in {HA_RETRY_SECS} s")
     effort = cfg.get("reasoningEffort")
