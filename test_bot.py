@@ -243,6 +243,20 @@ def test_flow_tool_after_a_question_does_not_hold_thinking():
     assert len(follow_ups(d)) == 1 and d.phases()[-1] == ("idle", 1)
 
 
+def test_request_follow_up_before_any_speech_asks_for_the_question():
+    d = Recorder()
+    d.feed(start(1), UserStartedSpeakingFrame(), UserStoppedSpeakingFrame(), calls("request_follow_up"))
+    assert asyncio.run(d.request_follow_up()) is True
+    d.feed(BotStartedSpeakingFrame(), reply("Как у тебя дела?"), BotStoppedSpeakingFrame())
+    assert len(follow_ups(d)) == 1 and d.phases()[-1] == ("idle", 1)
+
+
+def test_request_follow_up_after_speech_needs_no_new_response():
+    d = Recorder()
+    d.feed(start(1), UserStartedSpeakingFrame(), UserStoppedSpeakingFrame(), BotStartedSpeakingFrame(), reply("Как дела?"))
+    assert asyncio.run(d.request_follow_up()) is False
+
+
 def test_reply_audio_passes_inside_a_turn():
     d = Recorder()
     audio = OutputAudioRawFrame(audio=b"\0\0", sample_rate=24000, num_channels=1)
