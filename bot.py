@@ -317,9 +317,13 @@ class DeviceProtocol(FrameProcessor):
             self._follow_up_until = time.monotonic() + self._follow_up_ms / 1000 + FOLLOW_UP_SLACK_S
         await self._set_phase("idle")
 
-    async def request_follow_up(self):
-        """Tool: the model is asking the user something — open the mic after."""
+    async def request_follow_up(self) -> bool:
+        """Tool: the model is asking the user something — open the mic after.
+        Returns whether the model still has to speak: a call with nothing said
+        yet ("спроси меня что-нибудь") would otherwise end the response silent
+        and hold the turn in `thinking` until the watchdog."""
         self._question = True
+        return self._phase == "thinking" and not self._reply_text.strip()
 
     async def wait_for_user(self):
         """Tool: the audio was noise/echo — end the turn silently, no follow-up."""
@@ -495,8 +499,8 @@ async def run_bot(websocket: WebSocket, token: str, prompts: dict[str, str], cfg
         await params.result_callback(None, properties=FunctionCallResultProperties(run_llm=False))
 
     async def request_follow_up(params: FunctionCallParams):
-        await device.request_follow_up()
-        await params.result_callback(None, properties=FunctionCallResultProperties(run_llm=False))
+        speak = await device.request_follow_up()
+        await params.result_callback(None, properties=FunctionCallResultProperties(run_llm=speak))
 
     tools = [
         FunctionSchema("wait_for_user", prompts["tools/wait-for-user"], {}, [], handler=wait_for_user),
