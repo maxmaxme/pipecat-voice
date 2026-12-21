@@ -410,6 +410,47 @@ def test_response_done_is_logged(monkeypatch):
     ]
 
 
+@pytest.mark.parametrize("how", ["abort", "close", "ours"])
+def test_lost_openai_socket_is_reported_without_a_send(how):
+    from pipecat.utils.errors import ErrorCategory
+    from websockets.asyncio.server import serve
+
+    async def openai(ws):
+        if how == "abort":
+            ws.transport.abort()
+        elif how == "close":
+            await ws.close()
+        else:
+            await ws.wait_closed()
+
+    async def run():
+        frames = []
+        async with serve(openai, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            llm = bot.RealtimeLLM(api_key="x", base_url=f"ws://127.0.0.1:{port}")
+
+            async def push_error_frame(error, **_):
+                frames.append(error)
+
+            async def cancel_task(task, timeout=None):
+                await asyncio.wait_for(task, timeout)
+
+            llm.push_error_frame = push_error_frame
+            llm.create_task = asyncio.create_task
+            llm.cancel_task = cancel_task
+            await llm._connect()
+            if how == "ours":
+                await llm._disconnect()
+            else:
+                await asyncio.wait_for(llm._receive_task, 5)
+        return frames
+
+    frames = asyncio.run(run())
+    assert len(frames) == (0 if how == "ours" else 1)
+    # on_pipeline_error ignores APPLICATION errors, so this must not be one.
+    assert all(f.category is not ErrorCategory.APPLICATION for f in frames)
+
+
 def test_has_ha_tools_matches_bare_and_domain_prefixed_names():
     assert bot.has_ha_tools(["wait_for_user", "GetLiveContext"])
     assert bot.has_ha_tools(["homeassistant__GetLiveContext"])
