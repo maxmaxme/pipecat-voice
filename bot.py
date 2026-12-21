@@ -171,9 +171,20 @@ class VoicePeSerializer(FrameSerializer):
 class RealtimeLLM(OpenAIRealtimeLLMService):
     """Logs how each OpenAI response ended: one that is cancelled, cut short or
     has no audio is otherwise invisible at INFO, and the token counts are what
-    the turn cost."""
+    the turn cost. Also reports a dropped OpenAI socket right away."""
 
-    # shortcut: overrides a private handler, re-check on a Pipecat bump.
+    # shortcut: overrides private handlers, re-check on a Pipecat bump.
+    async def _receive_task_handler(self):
+        # Pipecat only notices a dead socket on the next send, i.e. when the
+        # user has already spoken into it. The loop ending on its own is the drop.
+        error = None
+        try:
+            await super()._receive_task_handler()
+        except Exception as e:
+            error = e
+        if not self._disconnecting:
+            await self.push_error(error_msg=f"OpenAI socket lost: {error or 'closed'}", exception=error)
+
     async def _handle_evt_response_done(self, evt):
         r = evt.response
         kinds = ", ".join(item.type for item in r.output or []) or "no output"
@@ -565,8 +576,8 @@ async def run_bot(websocket: WebSocket, token: str, prompts: dict[str, str], cfg
 
     @worker.event_handler("on_pipeline_error")
     async def on_error(_worker, frame):
-        # The realtime service reports a dead OpenAI session (error event,
-        # dropped socket) only as a non-permanent ErrorFrame and never
+        # A dead OpenAI session (error event, dropped socket: see RealtimeLLM)
+        # arrives only as a non-permanent ErrorFrame and the service never
         # reconnects, so the pipeline would idle on silently. Drop the speaker
         # instead (the recycle loop does it): its reconnect gets a fresh
         # session. A failing tool handler (APPLICATION) is the model's problem,
